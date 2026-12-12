@@ -570,7 +570,6 @@ body.viewer-active .menu{
 
   <div class="menu-actions">
     <button id="copyEmbedBtn" class="menu-action wide" type="button">埋め込みURLをコピー</button>
-    <div id="syncStatus" role="status" style="font-size:12px;padding:8px;overflow-wrap:anywhere"></div>
     <button id="reloadBtn" class="menu-action" type="button">更新</button>
     <button id="clearBtn" class="menu-action" type="button">絞り込み解除</button>
   </div>
@@ -1025,7 +1024,6 @@ async function loadNextPage(force=false,prepared=null){
 
     if(serial!==requestSerial)return;
     if(!Array.isArray(data.items))throw new Error("一覧の形式が不正です");
-    if(firstPage)syncInfo(data);
     if(firstPage&&!cachedPage){
       storeFirstPage(investigator,type,data)
     }
@@ -1741,18 +1739,8 @@ els.clear.addEventListener("click",()=>{
   updateAddressBar();
   resetAndLoad()
 });
-function syncInfo(data,previous){
-  const status=document.getElementById("syncStatus");
-  const n=data.galleryTotal??data.total;
-  const stamp=data.snapshotBuiltAt?new Date(data.snapshotBuiltAt).toLocaleString("ja-JP"):"不明";
-  status.textContent=stamp+" ｜ "+(data.galleryTotal!=null?"全体 ":"該当 ")+
-    (previous!=null&&data.galleryTotal!=null?previous+" → ":"")+n+"枚";
-  status.dataset.total=data.galleryTotal??"";
-}
 els.reload.addEventListener("click",async()=>{
   if(els.reload.disabled)return;
-  const status=document.getElementById("syncStatus");
-  const previous=status.dataset.total||null;
   const serial=requestSerial;
   els.reload.disabled=true;
   els.reload.textContent="更新中…";
@@ -1767,12 +1755,9 @@ els.reload.addEventListener("click",async()=>{
     retainedThumbs.clear();
     if(serial!==requestSerial){showToast("同期完了。絞り込みが変わったため再表示してください");return}
     if(!await resetAndLoad(true,data)||requestSerial!==serial+1)return;
-    syncInfo(data,previous);
-    showToast("画像一覧を更新しました");
     void loadMeta(false);
   }catch(err){
-    status.textContent="更新失敗 ｜ "+err.message;
-    showToast("更新失敗。メニューで詳細を確認してください");
+    showToast("更新失敗 ｜ "+err.message);
   }finally{
     els.reload.disabled=false;
     els.reload.textContent="更新";
