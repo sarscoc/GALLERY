@@ -570,6 +570,7 @@ body.viewer-active .menu{
 
   <div class="menu-actions">
     <button id="copyEmbedBtn" class="menu-action wide" type="button">埋め込みURLをコピー</button>
+    <div id="syncStatus" role="status" style="font-size:12px;padding:8px;overflow-wrap:anywhere"></div>
     <button id="reloadBtn" class="menu-action" type="button">更新</button>
     <button id="clearBtn" class="menu-action" type="button">絞り込み解除</button>
   </div>
@@ -887,7 +888,7 @@ async function appendBatch(items,startIndex,serial,firstPage){
   )
 }
 const META_STORAGE_KEY="notion-image-gallery-meta-v1";
-const PAGE_CACHE_PREFIX="notion-image-gallery-page-v5:";
+const PAGE_CACHE_PREFIX="notion-image-gallery-page-v6:";
 const PAGE_CACHE_TTL_MS=5*60*1000;
 
 function firstPageCacheKey(investigator,type){
@@ -994,7 +995,7 @@ async function loadMeta(force=false){
     console.warn("meta:",err)
   }
 }
-async function loadNextPage(force=false){
+async function loadNextPage(force=false,prepared=null){
   if(loadingPage||!hasMore)return;
   loadingPage=true;
   let pageSucceeded=false;
@@ -1015,13 +1016,16 @@ async function loadNextPage(force=false){
       ? readStoredFirstPage(investigator,type)
       : null;
 
-    const data=cachedPage||await apiGet("/gallery-page",{
+    const data=prepared||cachedPage||await apiGet("/gallery-page",{
       investigator,
       type,
       cursor:nextCursor,
       page_size:PAGE_SIZE
     },force);
 
+    if(serial!==requestSerial)return;
+    if(!Array.isArray(data.items))throw new Error("一覧の形式が不正です");
+    if(firstPage)syncInfo(data);
     if(firstPage&&!cachedPage){
       storeFirstPage(investigator,type,data)
     }
@@ -1041,6 +1045,7 @@ async function loadNextPage(force=false){
       els.gallery.innerHTML='<div class="empty">該当する画像がありません。</div>'
     }
     pageSucceeded=true;
+    return true;
   }catch(err){
     console.error(err);
     if(firstPage){
@@ -1052,6 +1057,7 @@ async function loadNextPage(force=false){
       els.gallery.appendChild(message)
     }
   }finally{
+    if(serial!==requestSerial)return;
     if(firstPage)els.status.hidden=true;
     loadingPage=false;
     els.loadMoreStatus.classList.add("hidden");
@@ -1063,14 +1069,14 @@ async function loadNextPage(force=false){
     }
   }
 }
-async function resetAndLoad(force=false){
+async function resetAndLoad(force=false,prepared=null){
   requestSerial++;
   loadedItems=[];
   nextCursor="";
   hasMore=true;
   loadingPage=false;
   createColumns();
-  await loadNextPage(force)
+  return await loadNextPage(force,prepared)
 }
 
 function updateMobileTagSafeArea(){
@@ -1735,13 +1741,42 @@ els.clear.addEventListener("click",()=>{
   updateAddressBar();
   resetAndLoad()
 });
+function syncInfo(data,previous){
+  const status=document.getElementById("syncStatus");
+  const n=data.galleryTotal??data.total;
+  const stamp=data.snapshotBuiltAt?new Date(data.snapshotBuiltAt).toLocaleString("ja-JP"):"不明";
+  status.textContent="一覧作成 "+stamp+" ｜ "+(data.galleryTotal!=null?"全体 ":"該当 ")+
+    (previous!=null&&data.galleryTotal!=null?previous+" → ":"")+n+"枚";
+  status.dataset.total=data.galleryTotal??"";
+}
 els.reload.addEventListener("click",async()=>{
-  /* Rebuild the persistent gallery snapshot exactly once.
-     Then read metadata from that freshly written R2 snapshot instead of
-     triggering a second forced Notion rebuild in parallel. */
-  await resetAndLoad(true);
-  await loadMeta(false);
-  showToast("最新データに更新しました")
+  if(els.reload.disabled)return;
+  const status=document.getElementById("syncStatus");
+  const previous=status.dataset.total||null;
+  const serial=requestSerial;
+  els.reload.disabled=true;
+  els.reload.textContent="更新中…";
+  try{
+    const data=await apiGet("/gallery-page",{...currentFilters(),page_size:PAGE_SIZE},true);
+    if(!Array.isArray(data.items)||!data.snapshotBuiltAt||data.error)
+      throw new Error(data.error||"更新結果を確認できません");
+    try{
+      for(const key of Object.keys(localStorage))
+        if(key.startsWith(PAGE_CACHE_PREFIX))localStorage.removeItem(key);
+    }catch{}
+    retainedThumbs.clear();
+    if(serial!==requestSerial){showToast("同期完了。絞り込みが変わったため再表示してください");return}
+    if(!await resetAndLoad(true,data)||requestSerial!==serial+1)return;
+    syncInfo(data,previous);
+    showToast("画像一覧を更新しました");
+    void loadMeta(false);
+  }catch(err){
+    status.textContent="更新失敗 ｜ "+err.message;
+    showToast("更新失敗。メニューで詳細を確認してください");
+  }finally{
+    els.reload.disabled=false;
+    els.reload.textContent="更新";
+  }
 });
 els.copy.addEventListener("click",async()=>{
   await copyText(makeEmbedUrl());
@@ -1866,3 +1901,4 @@ window.addEventListener("resize",()=>{
 </script>
 </body>
 </html>
+
