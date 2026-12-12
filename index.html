@@ -1745,7 +1745,7 @@ function syncInfo(data,previous){
   const status=document.getElementById("syncStatus");
   const n=data.galleryTotal??data.total;
   const stamp=data.snapshotBuiltAt?new Date(data.snapshotBuiltAt).toLocaleString("ja-JP"):"不明";
-  status.textContent="一覧作成 "+stamp+" ｜ "+(data.galleryTotal!=null?"全体 ":"該当 ")+
+  status.textContent=stamp+" ｜ "+(data.galleryTotal!=null?"全体 ":"該当 ")+
     (previous!=null&&data.galleryTotal!=null?previous+" → ":"")+n+"枚";
   status.dataset.total=data.galleryTotal??"";
 }
